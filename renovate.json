@@ -8,10 +8,15 @@
     "before 6am on Monday"
   ],
   "timezone": "Asia/Shanghai",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true
+  },
   "packageRules": [
     {
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "non-major dependencies"
+      "groupName": "non-major dependencies",
+      "automerge": true
     }
   ]
 }
