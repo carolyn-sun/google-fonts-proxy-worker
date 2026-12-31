@@ -96,6 +96,23 @@ describe('google-fonts-proxy-worker', () => {
 			expect(await response.text()).toContain('Origin not allowed');
 		});
 
+		it('handles OPTIONS preflight under ALLOWED_ORIGINS with reflected Origin and Vary', async () => {
+			const allowedReq = new IncomingRequest('https://fonts.example.com/css2?family=Roboto', {
+				method: 'OPTIONS',
+				headers: { Origin: 'https://example.com' },
+			});
+			const allowedRes = await runFetch(allowedReq, restrictedEnv);
+			expect(allowedRes.status).toBe(204);
+			expect(allowedRes.headers.get('Access-Control-Allow-Origin')).toBe('https://example.com');
+			expect(allowedRes.headers.get('Vary')).toBe('Origin');
+
+			const deniedReq = new IncomingRequest('https://fonts.example.com/css2?family=Roboto', {
+				method: 'OPTIONS',
+				headers: { Origin: 'https://evil.com' },
+			});
+			expect((await runFetch(deniedReq, restrictedEnv)).status).toBe(403);
+		});
+
 		it('reflects validated Origin and sets Vary: Origin across cached responses', async () => {
 			fetchMock
 				.get('https://fonts.googleapis.com')
@@ -166,13 +183,19 @@ describe('google-fonts-proxy-worker', () => {
 			expect((await runFetch(reqQueryKey, { CACHE_PURGE_KEY: 'secret-key' })).status).toBe(401);
 		});
 
-		it('returns 401 if key does not match', async () => {
+		it('returns 401 if key does not match or CACHE_PURGE_KEY is whitespace-only', async () => {
 			const request = new IncomingRequest(
 				'https://fonts.example.com/purge-cache?url=https://fonts.example.com/s/test.woff2',
 				{ method: 'POST', headers: { 'X-Purge-Key': 'wrong' } }
 			);
 			const response = await runFetch(request, { CACHE_PURGE_KEY: 'secret-key' });
 			expect(response.status).toBe(401);
+
+			const whitespaceKeyReq = new IncomingRequest(
+				'https://fonts.example.com/purge-cache?url=https://fonts.example.com/s/test.woff2',
+				{ method: 'POST', headers: { 'X-Purge-Key': '   ' } }
+			);
+			expect((await runFetch(whitespaceKeyReq, { CACHE_PURGE_KEY: '   ' })).status).toBe(401);
 		});
 
 		it('accepts case-insensitive Authorization Bearer header even when ALLOWED_ORIGINS is enabled', async () => {
@@ -228,6 +251,20 @@ describe('google-fonts-proxy-worker', () => {
 			expect(purgeRes.headers.get('Cache-Control')).toBe('no-store');
 			expect(purgeRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
 			expect(await purgeRes.text()).toContain('Cache cleared for:');
+		});
+
+		it('returns not found for uncached URL and allows purging URLs matching PROXY_DOMAIN', async () => {
+			const uncachedUrl = 'https://cdn.example.com/s/roboto/v30/not-cached.woff2';
+			const purgeReq = new IncomingRequest(
+				`https://fonts.example.com/purge-cache?url=${encodeURIComponent(uncachedUrl)}`,
+				{ method: 'POST', headers: { 'X-Purge-Key': 'secret-key' } }
+			);
+			const purgeRes = await runFetch(purgeReq, {
+				CACHE_PURGE_KEY: 'secret-key',
+				PROXY_DOMAIN: 'cdn.example.com',
+			});
+			expect(purgeRes.status).toBe(200);
+			expect(await purgeRes.text()).toContain('Cache entry not found for:');
 		});
 
 		it('deletes cached CSS entries across UA buckets', async () => {
@@ -368,6 +405,21 @@ describe('google-fonts-proxy-worker', () => {
 				})
 			);
 			expect(await resTtf.text()).toContain('inter.ttf');
+		});
+
+		it('supports bare PROXY_DOMAIN without scheme and ignores whitespace-only ALLOWED_ORIGINS', async () => {
+			fetchMock
+				.get('https://fonts.googleapis.com')
+				.intercept({ path: '/css2?family=BareDomain' })
+				.reply(200, 'url(https://fonts.gstatic.com/s/bare.woff2)');
+
+			const res = await runFetch(
+				new IncomingRequest('https://fonts.example.com/css2?family=BareDomain'),
+				{ PROXY_DOMAIN: 'cdn.example.com', ALLOWED_ORIGINS: '   ' }
+			);
+			expect(res.status).toBe(200);
+			expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+			expect(await res.text()).toContain('https://cdn.example.com/s/bare.woff2');
 		});
 
 		it('proxies /css (v1) and /icon paths to fonts.googleapis.com', async () => {
