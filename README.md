@@ -5,12 +5,12 @@ A Cloudflare Worker that proxies Google Fonts requests to improve performance an
 ## Environment Variables
 
 - `CACHE_PURGE_KEY`: A secret key required to authorize cache purge requests.
-- `PROXY_DOMAIN`: The domain used for proxying requests (default: the original request's host).
-- `ALLOWED_ORIGINS`: A comma-separated list of allowed origins for access control (supports subdomains and `*.domain` wildcards). The proxy domain itself is always allowed by default.
+- `PROXY_DOMAIN`: The domain (or origin, e.g. `https://fonts.example.com`) used for proxying requests (default: the original request's origin).
+- `ALLOWED_ORIGINS`: A comma-separated list of allowed origins for access control (supports subdomains and `*.domain` wildcards). The proxy domain itself is always allowed by default. Note: if your site uses `Referrer-Policy: no-referrer`, add `crossorigin` to `<link rel="stylesheet" crossorigin ...>` so the browser sends an `Origin` header.
 
 ## Cache Purging
 
-Send a `GET` or `POST` request to `/purge-cache?url=<encoded-full-url>` with `CACHE_PURGE_KEY` provided via the `X-Purge-Key` header, `Authorization: Bearer <key>`, or the `key` query parameter.
+Send a `POST` request to `/purge-cache?url=<encoded-full-url>` with `CACHE_PURGE_KEY` provided via the `X-Purge-Key` or `Authorization: Bearer <key>` header. Purging a CSS URL automatically clears all User-Agent format buckets (`woff2`, `woff`, `ttf`).
 
 ## Development
 
